@@ -25,15 +25,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
-import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import com.example.lab_week_09.ui.theme.LAB_WEEK_09Theme
 import com.example.lab_week_09.ui.theme.OnBackgroundItemText
 import com.example.lab_week_09.ui.theme.OnBackgroundTitleText
 import com.example.lab_week_09.ui.theme.PrimaryTextButton
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import androidx.compose.runtime.LaunchedEffect
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +53,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// Data Model
 data class Student(
     var name: String
 )
@@ -64,24 +64,23 @@ fun App(navController: NavHostController) {
         startDestination = "home"
     ) {
         composable("home") {
-            Home { listString ->
-                navController.navigate(
-                    "resultContent/?listData=$listString"
-                )
+            Home { json ->
+                navController.currentBackStackEntry
+                    ?.savedStateHandle
+                    ?.set("listData", json)
+
+                navController.navigate("resultContent")
             }
         }
 
-        composable(
-            "resultContent/?listData={listData}",
-            arguments = listOf(
-                navArgument("listData") {
-                    type = NavType.StringType
-                }
-            )
-        ) {
-            ResultContent(
-                it.arguments?.getString("listData").orEmpty()
-            )
+        composable("resultContent") {
+            val json = navController
+                .currentBackStackEntry
+                ?.savedStateHandle
+                ?.get<String>("listData")
+                .orEmpty()
+
+            ResultContent(navController)
         }
     }
 }
@@ -113,7 +112,14 @@ fun Home(
             }
         },
         {
-            navigateFromHomeToResult(listData.toList().toString())
+            val moshi = Moshi.Builder()
+                .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+                .build()
+            val type = Types.newParameterizedType(List::class.java, Student::class.java)
+            val adapter = moshi.adapter<List<Student>>(type)
+            val json = adapter.toJson(listData.toList())
+
+            navigateFromHomeToResult(json)
         }
     )
 }
@@ -178,16 +184,47 @@ fun HomeContent(
 }
 
 @Composable
-fun ResultContent(listData: String) {
-    Column(
+fun ResultContent(navController: NavHostController) {
+
+    val jsonState = remember {
+        mutableStateOf("")
+    }
+
+    // 🔹 Ambil data SETELAH composable aktif
+    LaunchedEffect(Unit) {
+        val json = navController
+            .previousBackStackEntry
+            ?.savedStateHandle
+            ?.get<String>("listData")
+            .orEmpty()
+
+        jsonState.value = json
+    }
+
+    // 🔹 Jangan render apa pun sebelum data siap
+    if (jsonState.value.isBlank()) return
+
+    val moshi = Moshi.Builder()
+        .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+        .build()
+
+    val type = Types.newParameterizedType(List::class.java, Student::class.java)
+    val adapter = moshi.adapter<List<Student>>(type)
+    val students = adapter.fromJson(jsonState.value).orEmpty()
+
+    LazyColumn(
         modifier = Modifier
             .padding(16.dp)
             .fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        OnBackgroundItemText(text = listData)
+        items(students) { student ->
+            OnBackgroundItemText(text = student.name)
+        }
     }
 }
+
+
 
 @Preview(showBackground = true)
 @Composable
